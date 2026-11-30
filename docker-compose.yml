@@ -8,6 +8,8 @@ services:
       context: ../pasalapeli-movie-service
     ports:
       - "8082:8082"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:?Definir SPRING_DATASOURCE_URL en .env}
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-pasalapeli}
@@ -34,6 +36,8 @@ services:
     restart: unless-stopped
     build:
       context: ../pasalapeli-ticket-service
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:?Definir SPRING_DATASOURCE_URL en .env}
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-pasalapeli}
@@ -64,6 +68,8 @@ services:
     build:
       context: ../pasalapeli-notification-service
     # Sin publicacion de puerto: solo alcanzable por la red interna del compose (BFF).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:?Definir SPRING_DATASOURCE_URL en .env}
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-pasalapeli}
