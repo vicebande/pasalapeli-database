@@ -52,7 +52,7 @@ chmod 600 .env
 
 # Desplegar contenedores backend
 docker compose -f docker-compose.appts.yml down --remove-orphans 2>/dev/null || true
-docker compose -f docker-compose.appts.yml up -d --build
+docker compose -f docker-compose.appts.yml up -d
 
 # Limpieza de recursos Docker obsoletos
 docker container prune -f 2>/dev/null || true
