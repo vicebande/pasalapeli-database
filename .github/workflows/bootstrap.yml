@@ -2,7 +2,7 @@ name: Bootstrap EC2 - Pasa La Peli
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/reconciliar-prod-cicd]
   workflow_dispatch:
 
 # Evita acumular runs de bootstrap: un push nuevo cancela el anterior en curso.
@@ -26,93 +26,271 @@ jobs:
         with:
           args: -Dsonar.qualitygate.wait=true
 
-  bootstrap:
-    name: Setup EC2 y despliegue completo
+  deploy-apps:
+    name: Desplegar en EC2-APPS (backend + MySQL)
     needs: quality
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - name: Ejecutar bootstrap en el EC2
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ejecutar despliegue en EC2-APPS
         env:
-          # Secrets de GitHub con fallback a valores de desarrollo
+          EC2_HOST: ${{ secrets.EC2_APPS_HOST }}
+          EC2_USER: ${{ secrets.EC2_APPS_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_APPS_SSH_KEY }}
           MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD || 'root' }}
-          SPRING_DATASOURCE_USERNAME: ${{ secrets.SPRING_DATASOURCE_USERNAME || 'root' }}
-          SPRING_DATASOURCE_PASSWORD: ${{ secrets.SPRING_DATASOURCE_PASSWORD || 'root' }}
+          SPRING_DATASOURCE_USERNAME: ${{ secrets.SPRING_DATASOURCE_USERNAME || 'pasalapeli' }}
+          SPRING_DATASOURCE_PASSWORD: ${{ secrets.SPRING_DATASOURCE_PASSWORD || 'pasalapeli123' }}
           AZURE_AUTH_ENABLED: ${{ secrets.AZURE_AUTH_ENABLED || 'true' }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_APP_ID_URI: ${{ secrets.AZURE_APP_ID_URI }}
+          AZURE_AD_ISSUER_URI: ${{ secrets.AZURE_AD_ISSUER_URI }}
+          AZURE_AD_JWK_SET_URI: ${{ secrets.AZURE_AD_JWK_SET_URI }}
           INTERNAL_API_TOKEN: ${{ secrets.INTERNAL_API_TOKEN || 'dev-internal-token' }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID || '' }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID || '' }}
-          AZURE_APP_ID_URI: ${{ secrets.AZURE_APP_ID_URI || '' }}
-          AZURE_AD_ISSUER_URI: ${{ secrets.AZURE_AD_ISSUER_URI || '' }}
-          AZURE_AD_JWK_SET_URI: ${{ secrets.AZURE_AD_JWK_SET_URI || '' }}
-          SPRING_DATASOURCE_URL: ${{ secrets.SPRING_DATASOURCE_URL || '' }}
-          CORS_ALLOWED_ORIGINS: ${{ secrets.CORS_ALLOWED_ORIGINS || '*' }}
           AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
-          SNS_TOPIC_ARN: ${{ vars.SNS_TOPIC_ARN || '' }}
-          SQS_QUEUE_URL: ${{ vars.SQS_QUEUE_URL || '' }}
-          SQS_DLQ_URL: ${{ vars.SQS_DLQ_URL || '' }}
-          KINESIS_STREAM_VENTAS: ${{ vars.KINESIS_STREAM_VENTAS || 'stream-ventas' }}
-          KINESIS_STREAM_SECURITY_LOGS: ${{ vars.KINESIS_STREAM_SECURITY_LOGS || 'stream-security-logs' }}
-          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          SNS_TOPIC_ARN: ${{ vars.SNS_TOPIC_ARN }}
+          SQS_QUEUE_URL: ${{ vars.SQS_QUEUE_URL }}
+          SQS_DLQ_URL: ${{ vars.SQS_DLQ_URL }}
+          KINESIS_STREAM_VENTAS: ${{ vars.KINESIS_STREAM_VENTAS || 'pasalapeli-metrics-stream' }}
+          KINESIS_STREAM_SECURITY_LOGS: ${{ vars.KINESIS_STREAM_SECURITY_LOGS || 'pasalapeli-stream-security-logs' }}
+          SPRING_DATASOURCE_URL: ${{ secrets.SPRING_DATASOURCE_URL || 'jdbc:mysql://database:3306/pasalapeli_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC' }}
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
+          host: ${{ secrets.EC2_APPS_HOST }}
+          username: ${{ secrets.EC2_APPS_USER }}
+          key: ${{ secrets.EC2_APPS_SSH_KEY }}
           command_timeout: 60m
-          # Variables reenviadas al EC2 (definidas como env de este step)
-          envs: MYSQL_ROOT_PASSWORD,SPRING_DATASOURCE_USERNAME,SPRING_DATASOURCE_PASSWORD,AZURE_AUTH_ENABLED,AZURE_CLIENT_ID,AZURE_TENANT_ID,AZURE_APP_ID_URI,AZURE_AD_ISSUER_URI,AZURE_AD_JWK_SET_URI,INTERNAL_API_TOKEN,SPRING_DATASOURCE_URL,CORS_ALLOWED_ORIGINS,AWS_REGION,SNS_TOPIC_ARN,SQS_QUEUE_URL,SQS_DLQ_URL,KINESIS_STREAM_VENTAS,KINESIS_STREAM_SECURITY_LOGS,S3_BUCKET
+          envs: MYSQL_ROOT_PASSWORD,SPRING_DATASOURCE_USERNAME,SPRING_DATASOURCE_PASSWORD,AZURE_AUTH_ENABLED,AZURE_CLIENT_ID,AZURE_TENANT_ID,AZURE_APP_ID_URI,AZURE_AD_ISSUER_URI,AZURE_AD_JWK_SET_URI,INTERNAL_API_TOKEN,SPRING_DATASOURCE_URL,CORS_ALLOWED_ORIGINS,AWS_REGION,SNS_TOPIC_ARN,SQS_QUEUE_URL,SQS_DLQ_URL,KINESIS_STREAM_VENTAS,KINESIS_STREAM_SECURITY_LOGS
           script: |
             set -euo pipefail
 
-            # Lock compartido con los deploys por-repo (movie/ticket/bff) sobre EC2-APPS:
-            # el bootstrap tambien ejecuta docker compose up y no debe correr en paralelo.
             LOCKFILE=/tmp/pasalapeli-deploy.lock
             exec 9>"$LOCKFILE"
             flock -x -w 1800 9
-            echo "==> Lock adquirido $LOCKFILE (bootstrap)"
+            echo "==> Lock adquirido $LOCKFILE (deploy-apps)"
 
             REPO_OWNER="${{ github.repository_owner }}"
-            CERTBOT_EMAIL="${{ vars.CERTBOT_EMAIL }}"
-            DOMAIN="${{ vars.EC2_DOMAIN }}"
-            if [ -n "$DOMAIN" ]; then
-              APP_BASE_URL="https://$DOMAIN"
-              CORS_ALLOWED_ORIGINS="${CORS_ALLOWED_ORIGINS:-https://$DOMAIN}"
-            else
-              # Modo pruebas sin dominio: self-signed + CORS del secret (o * por defecto)
-              APP_BASE_URL="https://localhost"
-              CORS_ALLOWED_ORIGINS="${CORS_ALLOWED_ORIGINS:-*}"
-            fi
-            # Exportar para que bootstrap-ec2.sh (subproceso) las reciba
-            export APP_BASE_URL CERTBOT_EMAIL CORS_ALLOWED_ORIGINS DOMAIN REPO_OWNER SPRING_DATASOURCE_URL
-            export AWS_REGION SNS_TOPIC_ARN SQS_QUEUE_URL SQS_DLQ_URL
-            export KINESIS_STREAM_VENTAS KINESIS_STREAM_SECURITY_LOGS
+            APP_DIR="/opt/pasalapeli"
 
-            if [ -d /opt/pasalapeli/pasalapeli-database/.git ]; then
-              cd /opt/pasalapeli/pasalapeli-database
+            # Clonar/actualizar repo
+            if [ -d "$APP_DIR/pasalapeli-database/.git" ]; then
+              cd "$APP_DIR/pasalapeli-database"
               git fetch --prune origin
-              git reset --hard origin/main
+              git reset --hard origin/${{ github.ref_name }}
             else
-              sudo mkdir -p /opt/pasalapeli
-              sudo chown "$(whoami)" /opt/pasalapeli
-              git clone "https://github.com/$REPO_OWNER/pasalapeli-database.git" /opt/pasalapeli/pasalapeli-database
-              cd /opt/pasalapeli/pasalapeli-database
+              sudo mkdir -p "$APP_DIR"
+              sudo chown "$(whoami)" "$APP_DIR"
+              git clone "https://github.com/$REPO_OWNER/pasalapeli-database.git" "$APP_DIR/pasalapeli-database"
+              cd "$APP_DIR/pasalapeli-database"
             fi
 
-            # Carga el .env existente SOLO para claves que NO vengan ya
-            # definidas por los secrets/variables del workflow. Asi los nuevos
-            # valores de AZURE_* no son pisados por los viejos del servidor.
-            set +u
-            if [ -f /opt/pasalapeli/pasalapeli-database/.env ]; then
-              while IFS='=' read -r _key _val; do
-                case "$_key" in ''|*\#*) continue;; esac
-                if [ -z "${!_key:-}" ]; then
-                  export "$_key=$_val"
-                fi
-              done < /opt/pasalapeli/pasalapeli-database/.env
-            fi
-            set -u
-            # Aplicar secrets de Azure: forzar la regeneracion completa del .env
-            export FORCE_ENV=true
+            # Escribir .env con valores del workflow (no se suben a Git)
+            ENV_FILE="$APP_DIR/pasalapeli-database/.env"
+            cat > "$ENV_FILE" << ENVEOF
+# =======================================================
+# Pasa La Peli - Variables de entorno del stack (EC2-APPS)
+# Generado por CI/CD - NO subir a Git
+# =======================================================
+MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+MYSQL_DATABASE=pasalapeli_db
+SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
+SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+AZURE_AUTH_ENABLED=${AZURE_AUTH_ENABLED}
+AZURE_CLIENT_ID=${AZURE_CLIENT_ID}
+AZURE_TENANT_ID=${AZURE_TENANT_ID}
+AZURE_APP_ID_URI=${AZURE_APP_ID_URI}
+AZURE_AD_ISSUER_URI=${AZURE_AD_ISSUER_URI}
+AZURE_AD_JWK_SET_URI=${AZURE_AD_JWK_SET_URI}
+INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN}
+AWS_REGION=${AWS_REGION}
+SNS_TOPIC_ARN=${SNS_TOPIC_ARN}
+SQS_QUEUE_URL=${SQS_QUEUE_URL}
+SQS_DLQ_URL=${SQS_DLQ_URL}
+KINESIS_STREAM_VENTAS=${KINESIS_STREAM_VENTAS}
+KINESIS_STREAM_SECURITY_LOGS=${KINESIS_STREAM_SECURITY_LOGS}
+SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL}
+ENVEOF
+            chmod 600 "$ENV_FILE"
 
-            bash scripts/bootstrap-ec2.sh
+            # Desplegar contenedores backend (sin frontend, corre en EC2-WEB)
+            docker compose -f "$APP_DIR/pasalapeli-database/docker-compose.appts.yml" down --remove-orphans 2>/dev/null || true
+            docker compose -f "$APP_DIR/pasalapeli-database/docker-compose.appts.yml" up -d
+
+            # Limpieza de recursos Docker obsoletos (sin tocar volúmenes)
+            docker container prune -f 2>/dev/null || true
+            docker image prune -f 2>/dev/null || true
+            docker builder prune -f 2>/dev/null || true
+
+            # Verificación de salud
+            echo "==> Verificando salud de contenedores en EC2-APPS"
+            docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+
+            for svc in pasalapeli-mysql pasalapeli-bff-service pasalapeli-movie-service pasalapeli-ticket-service pasalapeli-notification-service; do
+              status=$(docker inspect --format='{{.State.Health.Status}}' "$svc" 2>/dev/null || echo "no-healthcheck")
+              echo "  $svc: $status"
+              if [ "$status" != "healthy" ] && [ "$status" != "no-healthcheck" ]; then
+                echo "  ERROR: $svc no está healthy"
+                docker logs --tail 20 "$svc" 2>&1 || true
+                exit 1
+              fi
+            done
+
+            # Comprobar endpoints críticos
+            echo "==> Probando endpoints en EC2-APPS"
+            code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 15 http://127.0.0.1:8080/api/cartelera?todas=true)
+            echo "  /api/cartelera: $code (esperado 200)"
+            if [ "$code" != "200" ]; then
+              echo "  ERROR: /api/cartelera retornó $code"
+              exit 1
+            fi
+
+            flock -u 9
+
+  deploy-web:
+    name: Desplegar en EC2-WEB (frontend + proxy nginx)
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ejecutar despliegue en EC2-WEB
+        env:
+          EC2_HOST: ${{ secrets.EC2_WEB_HOST }}
+          EC2_USER: ${{ secrets.EC2_WEB_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_WEB_SSH_KEY }}
+          EC2_APPS_HOST: ${{ secrets.EC2_APPS_HOST_PRIVATE || '44.215.37.73' }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://localhost' }}
+          CORS_ALLOWED_ORIGINS: ${{ secrets.CORS_ALLOWED_ORIGINS || '*' }}
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_WEB_HOST }}
+          username: ${{ secrets.EC2_WEB_USER }}
+          key: ${{ secrets.EC2_WEB_SSH_KEY }}
+          command_timeout: 60m
+          envs: EC2_APPS_HOST,AZURE_CLIENT_ID,AZURE_TENANT_ID,APP_BASE_URL,CORS_ALLOWED_ORIGINS
+          script: |
+            set -euo pipefail
+
+            LOCKFILE=/tmp/pasalapeli-deploy.lock
+            exec 9>"$LOCKFILE"
+            flock -x -w 1800 9
+            echo "==> Lock adquirido $LOCKFILE (deploy-web)"
+
+            REPO_OWNER="${{ github.repository_owner }}"
+            APP_DIR="/opt/pasalapeli"
+
+            # Clonar/actualizar repo
+            if [ -d "$APP_DIR/pasalapeli-database/.git" ]; then
+              cd "$APP_DIR/pasalapeli-database"
+              git fetch --prune origin
+              git reset --hard origin/${{ github.ref_name }}
+            else
+              sudo mkdir -p "$APP_DIR"
+              sudo chown "$(whoami)" "$APP_DIR"
+              git clone "https://github.com/$REPO_OWNER/pasalapeli-database.git" "$APP_DIR/pasalapeli-database"
+              cd "$APP_DIR/pasalapeli-database"
+            fi
+
+            # Reconstruir y desplegar frontend con nuevo nginx (incluye proxy /ws/)
+            docker compose -f "$APP_DIR/pasalapeli-database/docker-compose.web.yml" down --remove-orphans 2>/dev/null || true
+            docker compose -f "$APP_DIR/pasalapeli-database/docker-compose.web.yml" up -d --build frontend
+
+            # Limpieza de recursos Docker obsoletos
+            docker container prune -f 2>/dev/null || true
+            docker image prune -f 2>/dev/null || true
+            docker builder prune -f 2>/dev/null || true
+
+            # Verificación de salud
+            echo "==> Verificando salud de contenedor en EC2-WEB"
+            docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+
+            status=$(docker inspect --format='{{.State.Health.Status}}' pasalapeli-frontend 2>/dev/null || echo "no-healthcheck")
+            echo "  pasalapeli-frontend: $status"
+            if [ "$status" != "healthy" ] && [ "$status" != "no-healthcheck" ]; then
+              echo "  ERROR: pasalapeli-frontend no está healthy"
+              docker logs --tail 20 pasalapeli-frontend 2>&1 || true
+              exit 1
+            fi
+
+            # Comprobar endpoint WebSocket
+            echo "==> Probando WebSocket en EC2-WEB"
+            code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 15 -k https://localhost/ws)
+            echo "  /ws: $code (esperado 200)"
+            if [ "$code" != "200" ]; then
+              echo "  ERROR: /ws retornó $code"
+              exit 1
+            fi
+
+            flock -u 9
+
+  deploy-database:
+    name: Verificar EC2-DATABASE (MySQL)
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verificar MySQL en EC2-DATABASE
+        env:
+          EC2_HOST: ${{ secrets.EC2_DATABASE_HOST }}
+          EC2_USER: ${{ secrets.EC2_DATABASE_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_DATABASE_SSH_KEY }}
+          MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD || 'root' }}
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_DATABASE_HOST }}
+          username: ${{ secrets.EC2_DATABASE_USER }}
+          key: ${{ secrets.EC2_DATABASE_SSH_KEY }}
+          command_timeout: 30m
+          envs: MYSQL_ROOT_PASSWORD
+          script: |
+            set -euo pipefail
+
+            echo "==> Verificando MySQL en EC2-DATABASE"
+            
+            # Intentar iniciar MySQL si no está corriendo
+            if ! systemctl is-active --quiet mysql 2>/dev/null && ! service mysql status >/dev/null 2>&1; then
+              echo "  MySQL no está corriendo, intentando iniciar..."
+              sudo systemctl start mysql 2>/dev/null || sudo service mysql start 2>/dev/null || echo "  No se pudo iniciar MySQL via systemd/service"
+            fi
+
+            # Esperar a que MySQL esté disponible
+            for i in $(seq 1 30); do
+              if mysql -u root -p"${MYSQL_ROOT_PASSWORD}" -e "SELECT 1" >/dev/null 2>&1; then
+                echo "  MySQL está disponible"
+                break
+              fi
+              echo "  Esperando a MySQL... ($i/30)"
+              sleep 2
+            done
+
+            # Verificar base de datos y tablas
+            echo "==> Verificando base de datos pasalapeli_db"
+            mysql -u root -p"${MYSQL_ROOT_PASSWORD}" -e "SHOW DATABASES;" 2>&1 | grep pasalapeli_db || {
+              echo "  Creando base de datos pasalapeli_db..."
+              mysql -u root -p"${MYSQL_ROOT_PASSWORD}" -e "CREATE DATABASE IF NOT EXISTS pasalapeli_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" 2>&1
+            }
+
+            echo "==> Verificando tablas"
+            mysql -u root -p"${MYSQL_ROOT_PASSWORD}" -e "SHOW TABLES FROM pasalapeli_db;" 2>&1
+
+            # Limpieza general (no tocar volúmenes de datos)
+            sudo apt-get autoremove -y 2>/dev/null || true
+            sudo apt-get autoclean 2>/dev/null || true
+
             flock -u 9
