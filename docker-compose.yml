@@ -29,9 +29,7 @@ services:
   # SERVICIOS BACKEND
   # ============================================================================
   movie-service:
-    build:
-      context: ../pasalapeli-movie-service
-      dockerfile: Dockerfile
+    image: pasalapeli-movie-service:latest
     container_name: pasalapeli-movie-service
     restart: unless-stopped
     ports:
@@ -47,9 +45,7 @@ services:
       AZURE_APP_ID_URI: ${AZURE_APP_ID_URI:-api://00000000-0000-0000-0000-000000000000}
       AZURE_AD_ISSUER_URI: ${AZURE_AD_ISSUER_URI:-https://login.microsoftonline.com/common/v2.0}
       AZURE_AD_JWK_SET_URI: ${AZURE_AD_JWK_SET_URI:-https://login.microsoftonline.com/common/v2.0/keys}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+
       AWS_REGION: us-east-1
       KINESIS_STREAM_VENTAS: ${KINESIS_STREAM_VENTAS:-pasalapeli-metrics-stream}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
@@ -60,9 +56,7 @@ services:
       - pasalapeli-net
 
   ticket-service:
-    build:
-      context: ../pasalapeli-ticket-service
-      dockerfile: Dockerfile
+    image: pasalapeli-ticket-service:latest
     container_name: pasalapeli-ticket-service
     restart: unless-stopped
     ports:
@@ -79,9 +73,7 @@ services:
       AZURE_APP_ID_URI: ${AZURE_APP_ID_URI:-api://00000000-0000-0000-0000-000000000000}
       AZURE_AD_ISSUER_URI: ${AZURE_AD_ISSUER_URI:-https://login.microsoftonline.com/common/v2.0}
       AZURE_AD_JWK_SET_URI: ${AZURE_AD_JWK_SET_URI:-https://login.microsoftonline.com/common/v2.0/keys}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+
       AWS_REGION: us-east-1
       KINESIS_STREAM_VENTAS: ${KINESIS_STREAM_VENTAS:-stream-ventas}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
@@ -92,9 +84,7 @@ services:
       - pasalapeli-net
 
   notification-service:
-    build:
-      context: ../pasalapeli-notification-service
-      dockerfile: Dockerfile
+    image: pasalapeli-notification-service:latest
     container_name: pasalapeli-notification-service
     restart: unless-stopped
     ports:
@@ -110,9 +100,7 @@ services:
       AZURE_APP_ID_URI: ${AZURE_APP_ID_URI:-api://00000000-0000-0000-0000-000000000000}
       AZURE_AD_ISSUER_URI: ${AZURE_AD_ISSUER_URI:-https://login.microsoftonline.com/common/v2.0}
       AZURE_AD_JWK_SET_URI: ${AZURE_AD_JWK_SET_URI:-https://login.microsoftonline.com/common/v2.0/keys}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+
       AWS_REGION: us-east-1
       SQS_QUEUE_URL: ${SQS_QUEUE_URL:-}
       SQS_DLQ_URL: ${SQS_DLQ_URL:-}
@@ -125,17 +113,13 @@ services:
       - pasalapeli-net
 
   bff-service:
-    build:
-      context: ../pasalapeli-bff-service
-      dockerfile: Dockerfile
+    image: pasalapeli-bff-service:latest
     container_name: pasalapeli-bff-service
     restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+
       AWS_REGION: us-east-1
       MOVIE_SERVICE_URL: http://movie-service:8082
       TICKET_SERVICE_URL: http://ticket-service:8083
@@ -161,9 +145,7 @@ services:
       - pasalapeli-net
 
   frontend:
-    build:
-      context: ../pasalapeli-frontend
-      dockerfile: Dockerfile
+    image: pasalapeli-frontend:latest
     container_name: pasalapeli-frontend
     restart: unless-stopped
     ports:
