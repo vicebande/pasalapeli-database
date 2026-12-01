@@ -422,45 +422,63 @@ Los `build.context` de los compose usan rutas relativas `../pasalapeli-*` porque
 
 | Repo | Workflow | Trigger | Acción |
 | :--- | :--- | :--- | :--- |
-| `pasalapeli-database` | `.github/workflows/bootstrap.yml` | push `main` | Setup EC2 desde cero (instalar Docker/certbot, clonar 5 repos, emitir/renovar certs, `docker compose up -d --build`) |
-| `frontend` | `.github/workflows/deploy.yml` | push `main` | `git pull` → `docker compose -f docker-compose.web.yml up -d --build frontend` → checklist de salud |
-| `bff-service` | `.github/workflows/deploy.yml` | push `main` | Ídem para `bff-service` |
-| `movie-service` | `.github/workflows/deploy.yml` | push `main` | Ídem para `movie-service` |
-| `ticket-service` | `.github/workflows/deploy.yml` | push `main` | Ídem para `ticket-service` |
-| `notification-service` | `.github/workflows/deploy.yml` | push `main` | Ídem para `notification-service` |
+| `pasalapeli-database` | `.github/workflows/bootstrap.yml` | push `main`, `fix/reconciliar-prod-cicd` | Despliega en las 3 EC2 (APPS, WEB, DATABASE) vía SSH: escribe `.env`, `docker compose up -d`, limpieza Docker, verificación de salud |
+| `pasalapeli-database` | `.github/workflows/deploy.yml` | push `main`, `workflow_dispatch` | **DESACTIVADO** (era Terraform/EKS, arquitectura obsoleta — solo emite advertencia y sale con éxito) |
 
-Todos usan [`appleboy/ssh-action`](https://github.com/appleboy/ssh-action) con la clave privada en `secrets.EC2_SSH_KEY`.
+Todos usan [`appleboy/ssh-action`](https://github.com/appleboy/ssh-action) con la clave privada SSH en `secrets.EC2_*_SSH_KEY`.
 
 ### 9.5 Secrets y Variables requeridos en GitHub
 
-**Secrets (crear en los 6 repos:** Settings → Secrets and variables → Actions → New repository secret):
+**Secrets (crear en `pasalapeli-database` → Settings → Secrets and variables → Actions → New repository secret):**
 
 | Secret | Descripción |
 | :--- | :--- |
-| `EC2_HOST` | IP pública o dominio del EC2 |
-| `EC2_USER` | Usuario SSH (normalmente `ubuntu`) |
-| `EC2_SSH_KEY` | Clave privada SSH (pem) |
+| `EC2_APPS_HOST` | IP pública de EC2-APPS |
+| `EC2_APPS_USER` | Usuario SSH de EC2-APPS (ej. `ubuntu`) |
+| `EC2_APPS_SSH_KEY` | Clave privada SSH (PEM) de EC2-APPS |
+| `EC2_WEB_HOST` | IP pública de EC2-WEB |
+| `EC2_WEB_USER` | Usuario SSH de EC2-WEB (ej. `ubuntu`) |
+| `EC2_WEB_SSH_KEY` | Clave privada SSH (PEM) de EC2-WEB |
+| `EC2_DATABASE_HOST` | IP pública de EC2-DATABASE |
+| `EC2_DATABASE_USER` | Usuario SSH de EC2-DATABASE (ej. `ubuntu`) |
+| `EC2_DATABASE_SSH_KEY` | Clave privada SSH (PEM) de EC2-DATABASE |
+| `MYSQL_ROOT_PASSWORD` | Password root de MySQL |
+| `SPRING_DATASOURCE_USERNAME` | Usuario de la aplicación en MySQL |
+| `SPRING_DATASOURCE_PASSWORD` | Password de la aplicación en MySQL |
+| `AZURE_AUTH_ENABLED` | `true` en producción |
+| `AZURE_CLIENT_ID` | Client ID de la app registrada en Microsoft Entra ID |
+| `AZURE_TENANT_ID` | Tenant ID (directorio) de Entra ID |
+| `AZURE_APP_ID_URI` | URI de aplicación (`api://<client-id>`) |
+| `AZURE_AD_ISSUER_URI` | `https://login.microsoftonline.com/<tenant-id>/v2.0` |
+| `AZURE_AD_JWK_SET_URI` | `https://login.microsoftonline.com/common/discovery/v2.0/keys` |
+| `INTERNAL_API_TOKEN` | Token compartido entre movie-service y ticket-service |
+| `SPRING_DATASOURCE_URL` | JDBC URL hacia EC2-DATABASE |
+| `SONAR_TOKEN` | Token de SonarCloud |
 
-**Variables de GitHub (repo `pasalapeli-database` y `pasalapeli-frontend`):**
+**Variables de GitHub (configurar en Settings → Secrets and variables → Actions → Variables):**
 
-| Variable | Description | Dónde |
+| Variable | Descripción | Valor ejemplo |
 | :--- | :--- | :--- |
-| `EC2_DOMAIN` | Dominio propio (ej. `peli.midominio.cl`). Si es vacío → bootstrap en modo pruebas (self-signed + CORS `*`) | database, frontend |
-| `CERTBOT_EMAIL` | Email para Let's Encrypt | database |
-| `EC2_APPS_HOST` | IP pública o DNS del EC2-APPS (backend). Obligatorio en topología 3 EC2; sin ella el frontend proxy'ía a `bff-service` (single-EC2) | frontend |
+| `AWS_REGION` | Región AWS | `us-east-1` |
+| `SNS_TOPIC_ARN` | ARN del topic SNS | `arn:aws:sns:us-east-1:430682838163:pasalapeli-events` |
+| `SQS_QUEUE_URL` | URL de la cola SQS | `https://sqs.us-east-1.amazonaws.com/430682838163/pasalapeli-events-queue` |
+| `SQS_DLQ_URL` | URL de la DLQ SQS | `https://sqs.us-east-1.amazonaws.com/430682838163/pasalapeli-notificaciones-dlq` |
+| `KINESIS_STREAM_VENTAS` | Nombre del stream Kinesis de ventas | `pasalapeli-metrics-stream` |
+| `KINESIS_STREAM_SECURITY_LOGS` | Nombre del stream Kinesis de seguridad | `pasalapeli-stream-security-logs` |
+| `APP_BASE_URL` | URL base del frontend | `https://<dominio>` o `https://localhost` |
+| `CORS_ALLOWED_ORIGINS` | Orígenes CORS permitidos | `*` o `https://<dominio>` |
+| `EC2_DOMAIN` | Dominio propio para Let's Encrypt | `peli.midominio.cl` |
+| `CERTBOT_EMAIL` | Email para Let's Encrypt | `admin@ejemplo.com` |
 
-**Secrets opcionales (repo `pasalapeli-database`) para el `.env` del stack** — **con fallback a defaults** definidos en `bootstrap.yml`, así que el bootstrap funciona sin configurarlos:
+### Credenciales AWS y LabRole
 
-| Secret | Fallback |
-| :--- | :--- |
-| `MYSQL_ROOT_PASSWORD` | `root` |
-| `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD` | `root` / `root` |
-| `AZURE_AUTH_ENABLED` | `false` |
-| `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` / `AZURE_APP_ID_URI` | vacío |
-| `AZURE_AD_ISSUER_URI` / `AZURE_AD_JWK_SET_URI` | vacío |
-| `AWS_REGION` / `SNS_TOPIC_ARN` / `SQS_QUEUE_URL` / `SQS_DLQ_URL` | `us-east-1` / vacío (salida de `setup-messaging.sh`, relay via GitHub Variables) |
+Los contenedores en **EC2-APPS** usan el **rol de instancia `LabRole`** (perfil `LabInstanceProfile`) vía **IMDSv2** con la **cadena por defecto del SDK de AWS**. Esto significa:
 
-> **Portadas:** se guardan en disco local dentro de EC2-APPS (volumen Docker `movie-uploads`); no requieren secretos ni credenciales de nube.
+- **No se hardcodea** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` ni `AWS_SESSION_TOKEN` en ningún lado.
+- Los contenedores obtienen credenciales temporales automáticamente consultando `http://169.254.169.254/latest/meta-data/iam/security-credentials/LabRole`.
+- Las credenciales rotan automáticamente (~6 horas de validez).
+- **Requisito**: `HttpPutResponseHopLimit` de EC2-APPS debe ser `2` (valor por defecto de AWS es 1, insuficiente para contenedores).
+- Se verifica con: `curl -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 21600"` y luego consultar las credenciales del rol.
 
 **Regla de oro:** ningún secret hardcodeado en el código. Todos viajan por variables de entorno (`.env` en EC2) o GitHub Secrets/Variables.
 
