@@ -22,41 +22,19 @@ jobs:
           args: -Dsonar.qualitygate.wait=true
 
   terraform:
-    name: Terraform Infrastructure
+    name: Terraform Infrastructure (OBSOLETO - no usar)
     needs: quality
     runs-on: ubuntu-latest
-    env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
-      TF_VAR_environment_name: dev
-      TF_VAR_domain_name: pasalapeli-database
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: 1.6.0
-
-      - name: Terraform Format
-        run: terraform fmt -check -recursive
-        working-directory: terraform
-
-      - name: Terraform Init
-        run: terraform init -backend=true -backend-config="bucket=pasalapeli-tfstate" -backend-config="key=pasalapeli-database/terraform.tfstate" -backend-config="region=us-east-1" -input=false
-        working-directory: terraform
-
-      - name: Terraform Validate
-        run: terraform validate
-        working-directory: terraform
-
-      - name: Terraform Plan
-        run: terraform plan -no-color
-        working-directory: terraform
-
-      - name: Terraform Apply
-        if: github.ref == 'refs/heads/main'
-        run: terraform apply -auto-approve
-        working-directory: terraform
+      - name: Notificar obsolescencia
+        run: |
+          echo "================================================================"
+          echo "ADVERTENCIA: Este workflow (deploy.yml con Terraform/EKS) está"
+          echo "OBSOLETO y no debe usarse. La arquitectura actual es 3 EC2"
+          echo "(EC2-APPS, EC2-WEB, EC2-DATABASE) desplegada vía bootstrap.yml."
+          echo ""
+          echo "No se ejecutará Terraform. Saliendo con éxito para no romper"
+          echo "el pipeline principal."
+          echo "================================================================"
+      - name: Salir sin ejecutar Terraform
+        run: exit 0

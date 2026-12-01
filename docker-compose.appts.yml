@@ -1,0 +1,150 @@
+version: "3.8"
+
+services:
+  # ============================================================================
+  # BASE DE DATOS (solo en EC2-APPS para desarrollo/local)
+  # En EC2-DATABASE, MySQL corre nativo (no Docker)
+  # ============================================================================
+  database:
+    image: mysql:8.0
+    container_name: pasalapeli-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-pasalapeli123}
+      MYSQL_DATABASE: pasalapeli_db
+      MYSQL_USER: pasalapeli
+      MYSQL_PASSWORD: pasalapeli123
+    volumes:
+      - mysql-data:/var/lib/mysql
+    ports:
+      - "3306:3306"
+    networks:
+      - pasalapeli-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================================
+  # SERVICIOS BACKEND (EC2-APPS)
+  # ============================================================================
+  movie-service:
+    image: pasalapeli-movie-service:latest
+    container_name: pasalapeli-movie-service
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://database:3306/pasalapeli_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: pasalapeli
+      SPRING_DATASOURCE_PASSWORD: pasalapeli123
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
+      AZURE_AUTH_ENABLED: ${AZURE_AUTH_ENABLED:-true}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-00000000-0000-0000-000000000000}
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID:-common}
+      AZURE_APP_ID_URI: ${AZURE_APP_ID_URI:-api://00000000-000000000000}
+      AZURE_AD_ISSUER_URI: ${AZURE_AD_ISSUER_URI:-https://login.microsoftonline.com/common/v2.0}
+      AZURE_AD_JWK_SET_URI: ${AZURE_AD_JWK_SET_URI:-https://login.microsoftonline.com/common/discovery/v2.0/keys}
+      AWS_REGION: us-east-1
+      KINESIS_STREAM_VENTAS: ${KINESIS_STREAM_VENTAS:-pasalapeli-metrics-stream}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - pasalapeli-net
+
+  ticket-service:
+    image: pasalapeli-ticket-service:latest
+    container_name: pasalapeli-ticket-service
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://database:3306/pasalapeli_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: pasalapeli
+      SPRING_DATASOURCE_PASSWORD: pasalapeli123
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
+      MOVIE_SERVICE_URL: http://movie-service:8082
+      AZURE_AUTH_ENABLED: ${AZURE_AUTH_ENABLED:-true}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-00000000-0000-0000-000000000000}
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID:-common}
+      AZURE_APP_ID_URI: ${AZURE_APP_ID_URI:-api://00000000-000000000000}
+      AZURE_AD_ISSUER_URI: ${AZURE_AD_ISSUER_URI:-https://login.microsoftonline.com/common/v2.0}
+      AZURE_AD_JWK_SET_URI: ${AZURE_AD_JWK_SET_URI:-https://login.microsoftonline.com/common/discovery/v2.0/keys}
+      AWS_REGION: us-east-1
+      KINESIS_STREAM_VENTAS: ${KINESIS_STREAM_VENTAS:-stream-ventas}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+    depends_on:
+      movie-service:
+        condition: service_healthy
+    networks:
+      - pasalapeli-net
+
+  notification-service:
+    image: pasalapeli-notification-service:latest
+    container_name: pasalapeli-notification-service
+    restart: unless-stopped
+    ports:
+      - "8084:8084"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://database:3306/pasalapeli_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: pasalapeli
+      SPRING_DATASOURCE_PASSWORD: pasalapeli123
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: com.mysql.cj.jdbc.Driver
+      AZURE_AUTH_ENABLED: ${AZURE_AUTH_ENABLED:-true}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-00000000-0000-0000-000000000000}
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID:-common}
+      AZURE_APP_ID_URI: ${AZURE_APP_ID_URI:-api://00000000-000000000000}
+      AZURE_AD_ISSUER_URI: ${AZURE_AD_ISSUER_URI:-https://login.microsoftonline.com/common/v2.0}
+      AZURE_AD_JWK_SET_URI: ${AZURE_AD_JWK_SET_URI:-https://login.microsoftonline.com/common/v2.0/keys}
+      AWS_REGION: us-east-1
+      SQS_QUEUE_URL: ${SQS_QUEUE_URL:-}
+      SQS_DLQ_URL: ${SQS_DLQ_URL:-}
+    depends_on:
+      movie-service:
+        condition: service_healthy
+      ticket-service:
+        condition: service_healthy
+    networks:
+      - pasalapeli-net
+
+  bff-service:
+    image: pasalapeli-bff-service:latest
+    container_name: pasalapeli-bff-service
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      AWS_REGION: us-east-1
+      MOVIE_SERVICE_URL: http://movie-service:8082
+      TICKET_SERVICE_URL: http://ticket-service:8083
+      NOTIFICATION_SERVICE_URL: http://notification-service:8084
+      AZURE_AUTH_ENABLED: ${AZURE_AUTH_ENABLED:-true}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-00000000-00000000-000000000000}
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID:-common}
+      AZURE_APP_ID_URI: ${AZURE_APP_ID_URI:-api://00000000-000000000000}
+      AZURE_AD_ISSUER_URI: ${AZURE_AD_ISSUER_URI:-https://login.microsoftonline.com/common/v2.0}
+      AZURE_AD_JWK_SET_URI: ${AZURE_AD_JWK_SET_URI:-https://login.microsoftonline.com/common/v2.0/keys}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4200}
+      KINESIS_STREAM_VENTAS: ${KINESIS_STREAM_VENTAS:-stream-ventas}
+      KINESIS_STREAM_SECURITY_LOGS: ${KINESIS_STREAM_SECURITY_LOGS:-stream-security-logs}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-dev-internal-token}
+    depends_on:
+      movie-service:
+        condition: service_healthy
+      ticket-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    networks:
+      - pasalapeli-net
+
+volumes:
+  movie-uploads:
+  mysql-data:
+
+networks:
+  pasalapeli-net:
+    driver: bridge
