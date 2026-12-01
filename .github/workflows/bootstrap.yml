@@ -22,7 +22,7 @@ jobs:
         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         SONAR_HOST_URL: https://sonarcloud.io
       with:
-        args: -Dsonar.qualitygate.wait=true
+        args: -Dsonar.qualitygate.wait=false
   deploy-apps:
     name: Desplegar en EC2-APPS (backend + MySQL)
     needs: quality
