@@ -30,7 +30,9 @@ services:
   # SERVICIOS BACKEND (EC2-APPS)
   # ============================================================================
   movie-service:
-    image: pasalapeli-movie-service:latest
+    build:
+      context: ../pasalapeli-movie-service
+      dockerfile: Dockerfile
     container_name: pasalapeli-movie-service
     restart: unless-stopped
     ports:
@@ -56,7 +58,9 @@ services:
       - pasalapeli-net
 
   ticket-service:
-    image: pasalapeli-ticket-service:latest
+    build:
+      context: ../pasalapeli-ticket-service
+      dockerfile: Dockerfile
     container_name: pasalapeli-ticket-service
     restart: unless-stopped
     ports:
@@ -83,7 +87,9 @@ services:
       - pasalapeli-net
 
   notification-service:
-    image: pasalapeli-notification-service:latest
+    build:
+      context: ../pasalapeli-notification-service
+      dockerfile: Dockerfile
     container_name: pasalapeli-notification-service
     restart: unless-stopped
     ports:
@@ -111,7 +117,9 @@ services:
       - pasalapeli-net
 
   bff-service:
-    image: pasalapeli-bff-service:latest
+    build:
+      context: ../pasalapeli-bff-service
+      dockerfile: Dockerfile
     container_name: pasalapeli-bff-service
     restart: unless-stopped
     ports:
